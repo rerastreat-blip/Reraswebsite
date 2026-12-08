@@ -54,6 +54,12 @@
 
   .event-success-icon{width:52px;height:52px;border-radius:50%;background:var(--pale-g);color:var(--green);font-size:24px;display:flex;align-items:center;justify-content:center;margin:0 auto 1rem}
   .event-success-text{font-size:13px;color:var(--muted);text-align:center;line-height:1.7}
+  .event-price{display:inline-block;margin-top:.75rem;padding:6px 14px;border-radius:999px;background:var(--pale-o);color:var(--orange-dark);font-size:13px;font-weight:600}
+  .rsvp-total{font-size:14px;font-weight:600;color:var(--green);margin:-.25rem 0 1rem}
+  .pay-box{background:var(--pale-g);border-radius:12px;padding:1rem 1.25rem;margin:1rem 0;text-align:left;font-size:13px;line-height:1.7}
+  .pay-box strong{color:var(--green)}
+  .pay-details{white-space:pre-line;font-weight:600;color:var(--black);margin:.5rem 0}
+  .copy-pay-btn{background:none;border:1px solid var(--border);border-radius:8px;padding:8px 14px;font-size:12px;color:var(--green);cursor:pointer}
   .event-closed{text-align:center;color:#A23B3B;font-size:13px;padding:1rem;background:#FCEAEA;border-radius:12px}
 </style>
 </head>
@@ -84,6 +90,7 @@
   <div class="eyebrow">Rera's Treat Event</div>
   <h1 class="event-hero-title" id="eventTitle">Loading…</h1>
   <p class="event-hero-meta" id="eventMeta"></p>
+  <span class="event-price" id="eventPrice" style="display:none"></span>
 </section>
 
 <section class="event-wrap">
@@ -142,6 +149,7 @@
           <div class="event-checkbox-group" id="interestOptions"></div>
         </div>
 
+        <p class="rsvp-total" id="rsvpTotal" style="display:none"></p>
         <button type="submit" class="checkout-next-btn" id="rsvpSubmit">RSVP</button>
       </form>
     </div>
@@ -149,6 +157,17 @@
     <div id="successState" style="display:none;text-align:center">
       <div class="event-success-icon">✓</div>
       <p class="event-success-text">You're on the list! We can't wait to feed you.<br>Keep an eye on your email/phone for details.</p>
+    </div>
+
+    <div id="paidSuccessState" style="display:none;text-align:center">
+      <div class="event-success-icon">✓</div>
+      <p class="event-success-text" id="paidSuccessIntro"></p>
+      <div class="pay-box">
+        To confirm, please pay <strong id="paidAmount"></strong> to:
+        <div class="pay-details" id="paidDetails"></div>
+        Use your name as the payment reference. We'll message you as soon as it comes in.
+      </div>
+      <button type="button" class="copy-pay-btn" id="copyPayDetails">Copy payment details</button>
     </div>
   </div>
 </section>
@@ -208,14 +227,26 @@
   const rsvpQtyDec = document.getElementById('rsvpQtyDec');
   const rsvpQtyInc = document.getElementById('rsvpQtyInc');
   let numberAttending = 1;
+  let ticketPrice = 0; // per guest; 0 for free events
+
+  const formatNaira = (n) => '₦' + Number(n).toLocaleString('en-NG');
+
+  function updateTotal() {
+    const total = document.getElementById('rsvpTotal');
+    if (!ticketPrice) { total.style.display = 'none'; return; }
+    total.textContent = `Total: ${formatNaira(ticketPrice * numberAttending)} (${numberAttending} × ${formatNaira(ticketPrice)})`;
+    total.style.display = 'block';
+  }
 
   rsvpQtyDec.addEventListener('click', () => {
     numberAttending = Math.max(1, numberAttending - 1);
     rsvpQtyValue.textContent = numberAttending;
+    updateTotal();
   });
   rsvpQtyInc.addEventListener('click', () => {
     numberAttending = numberAttending + 1;
     rsvpQtyValue.textContent = numberAttending;
+    updateTotal();
   });
 
   function showError(message) {
@@ -252,6 +283,17 @@
         formatEventDate(event.eventDate),
         event.location,
       ].filter(Boolean).join(' · ');
+
+      const eventPrice = document.getElementById('eventPrice');
+      if (event.isPaid && event.ticketPrice) {
+        ticketPrice = Number(event.ticketPrice);
+        eventPrice.textContent = `${formatNaira(ticketPrice)} per guest`;
+        rsvpSubmit.textContent = 'Reserve my place';
+        updateTotal();
+      } else {
+        eventPrice.textContent = 'Free entry';
+      }
+      eventPrice.style.display = 'inline-block';
 
       loadingState.style.display = 'none';
 
@@ -328,13 +370,38 @@
         throw new Error(body?.message || 'Something went wrong. Please try again.');
       }
 
+      const rsvp = await res.json().catch(() => null);
       formState.style.display = 'none';
-      successState.style.display = 'block';
+
+      if (rsvp && rsvp.payment) {
+        const heldUntil = new Date(rsvp.payment.holdExpiresAt).toLocaleString('en-NG', {
+          weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Africa/Lagos',
+        });
+        const places = numberAttending === 1 ? 'Your place is' : `Your ${numberAttending} places are`;
+        document.getElementById('paidSuccessIntro').innerHTML =
+          `${places} held until <strong>${heldUntil}</strong>.<br>If we haven't received payment by then, it'll be released.`;
+        document.getElementById('paidAmount').textContent = formatNaira(rsvp.payment.amountDue);
+        document.getElementById('paidDetails').textContent = rsvp.payment.paymentDetails;
+        document.getElementById('paidSuccessState').style.display = 'block';
+      } else {
+        successState.style.display = 'block';
+      }
     } catch (err) {
       showError(err.message || 'Something went wrong. Please try again.');
     } finally {
       rsvpSubmit.disabled = false;
-      rsvpSubmit.textContent = 'RSVP';
+      rsvpSubmit.textContent = ticketPrice ? 'Reserve my place' : 'RSVP';
+    }
+  });
+
+  document.getElementById('copyPayDetails').addEventListener('click', async (e) => {
+    const text = `${document.getElementById('paidAmount').textContent}\n${document.getElementById('paidDetails').textContent}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      e.target.textContent = 'Copied!';
+      setTimeout(() => { e.target.textContent = 'Copy payment details'; }, 1500);
+    } catch (err) {
+      console.error('Could not copy payment details', err);
     }
   });
 
