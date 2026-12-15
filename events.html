@@ -24,6 +24,18 @@
 <link rel="stylesheet" href="/style.css">
 <style>
   .event-hero{padding:4rem 1.5rem 1rem;text-align:center}
+  .event-hero.has-banner{position:relative;padding:7rem 1.5rem 2.5rem;background-size:cover;background-position:center;color:#fff}
+  .event-hero.has-banner::before{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.25),rgba(0,0,0,.65))}
+  .event-hero.has-banner>*{position:relative}
+  .event-hero.has-banner .event-hero-title,.event-hero.has-banner .event-hero-meta,.event-hero.has-banner .eyebrow{color:#fff}
+  .event-hero.has-accent .event-hero-title{color:var(--event-accent)}
+  .event-hero.has-banner.has-accent .event-hero-title{color:#fff}
+  .event-hero.has-accent .event-price{background:var(--event-accent);color:#fff}
+  .event-wrap.has-accent .checkout-next-btn{background:var(--event-accent)}
+  .event-wrap.has-accent .checkout-next-btn:hover{filter:brightness(.9)}
+  .event-wrap.has-accent .event-card{border-top:4px solid var(--event-accent)}
+  .event-wait{font-size:12px;color:var(--muted);text-align:center;margin-top:.75rem;line-height:1.6}
+  .event-retry-btn{display:block;margin:1rem auto 0;background:var(--orange);color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:12px;cursor:pointer}
   .event-hero-title{font-size:clamp(32px,5vw,48px);font-weight:700;color:var(--green)}
   .event-hero-meta{font-size:13px;color:var(--muted);margin-top:.5rem}
   .event-wrap{max-width:540px;margin:0 auto;padding:2rem 1.5rem 6rem}
@@ -86,17 +98,23 @@
   </div>
 </nav>
 
-<section class="event-hero">
+<section class="event-hero" id="eventHero">
   <div class="eyebrow">Rera's Treat Event</div>
   <h1 class="event-hero-title" id="eventTitle">Loading…</h1>
   <p class="event-hero-meta" id="eventMeta"></p>
   <span class="event-price" id="eventPrice" style="display:none"></span>
 </section>
 
-<section class="event-wrap">
+<section class="event-wrap" id="eventWrap">
   <div class="event-card">
     <div id="loadingState">
       <p style="text-align:center;color:var(--muted);font-size:13px">Loading event details…</p>
+      <p class="event-wait" id="loadingSlow" style="display:none">Waking up our booking system. This can take up to a minute the first time, please keep this page open.</p>
+    </div>
+
+    <div id="offlineState" style="display:none">
+      <div class="event-closed">We couldn't reach our booking system just now. Please check your connection and try again.</div>
+      <button type="button" class="event-retry-btn" id="retryLoad">Try again</button>
     </div>
 
     <div id="notFoundState" style="display:none">
@@ -151,6 +169,7 @@
 
         <p class="rsvp-total" id="rsvpTotal" style="display:none"></p>
         <button type="submit" class="checkout-next-btn" id="rsvpSubmit">RSVP</button>
+        <p class="event-wait" id="submitSlow" style="display:none">Still working on it. Our booking system can take up to a minute to wake up, please don't close this page.</p>
       </form>
     </div>
 
@@ -202,6 +221,10 @@
   <div class="footer-bottom">© 2026 Rera's Treat. All rights reserved.</div>
 </footer>
 
+<!-- The build (scripts/build-event-snapshot.mjs) saves the featured event here so it shows instantly. -->
+<!-- EVENT_SNAPSHOT:START -->
+<script type="application/json" id="eventSnapshot">{"title":"Broke But Bougee","slug":"broke-but-bougee","description":"Dine with Rera first edition - Reserve a seat at the January edition of Dine with Rera. Come with friends who made your 2026 a delight. An evening of Food, great company, drinks and unlimited laughter.","bodyText":null,"eventDate":"2027-01-17T15:00:00.000Z","location":"Rera's Kitchen","rsvpOpen":true,"interestOptions":["Starters","Main dishes","Mocktail","Great Company"],"capacity":30,"spotsTaken":2,"isPaid":true,"ticketPrice":10000,"holdDays":7,"paymentDetails":"Bank: Palmpay\nAccount Name: Adeeyo Adedolapo A\nAccount Number: 9060229398","snapshotAt":"2026-12-15T13:56:54.843Z"}</script>
+<!-- EVENT_SNAPSHOT:END -->
 <script>
   const API_ORIGIN = 'https://reraos.onrender.com';
 
@@ -222,6 +245,9 @@
   const rsvpForm = document.getElementById('rsvpForm');
   const rsvpError = document.getElementById('rsvpError');
   const rsvpSubmit = document.getElementById('rsvpSubmit');
+  const offlineState = document.getElementById('offlineState');
+  const loadingSlow = document.getElementById('loadingSlow');
+  const submitSlow = document.getElementById('submitSlow');
 
   const rsvpQtyValue = document.getElementById('rsvpQtyValue');
   const rsvpQtyDec = document.getElementById('rsvpQtyDec');
@@ -265,67 +291,143 @@
     return d.toLocaleString('en-NG', { dateStyle: 'full', timeStyle: 'short' });
   }
 
-  async function loadEvent() {
-    if (!slug || slug === 'events.html' || slug === 'events') {
-      loadingState.style.display = 'none';
-      notFoundState.style.display = 'block';
+  function readSnapshot() {
+    try {
+      const el = document.getElementById('eventSnapshot');
+      const data = el ? JSON.parse(el.textContent) : null;
+      return data && data.slug === slug ? data : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function showOnly(state) {
+    [loadingState, notFoundState, offlineState, closedState, formState].forEach((el) => {
+      el.style.display = el === state ? 'block' : 'none';
+    });
+    if ((state === notFoundState || state === offlineState) && eventTitle.textContent === 'Loading…') {
+      eventTitle.textContent = "Rera's Treat Events";
+    }
+  }
+
+  function applyLook(event) {
+    const hero = document.getElementById('eventHero');
+    const wrap = document.getElementById('eventWrap');
+    const accent = /^#[0-9a-fA-F]{6}$/.test(event.accentColor || '') ? event.accentColor : '';
+    if (accent) {
+      document.documentElement.style.setProperty('--event-accent', accent);
+      hero.classList.add('has-accent');
+      wrap.classList.add('has-accent');
+    } else {
+      hero.classList.remove('has-accent');
+      wrap.classList.remove('has-accent');
+    }
+    if (event.bannerImage && /^https:\/\//.test(event.bannerImage)) {
+      hero.style.backgroundImage = `url("${encodeURI(event.bannerImage).replace(/"/g, '%22')}")`;
+      hero.classList.add('has-banner');
+    } else {
+      hero.style.backgroundImage = '';
+      hero.classList.remove('has-banner');
+    }
+  }
+
+  let renderedInterests = null;
+  let rsvpInProgressOrDone = false;
+
+  function renderEvent(event) {
+    // Never pull the form out from under someone who has already submitted.
+    if (rsvpInProgressOrDone) return;
+
+    document.getElementById('pageTitle').textContent = `${event.title} — Rera's Treat`;
+    eventTitle.textContent = event.title;
+    eventMeta.textContent = [
+      formatEventDate(event.eventDate),
+      event.location,
+    ].filter(Boolean).join(' · ');
+    applyLook(event);
+
+    const eventPrice = document.getElementById('eventPrice');
+    if (event.isPaid && event.ticketPrice) {
+      ticketPrice = Number(event.ticketPrice);
+      eventPrice.textContent = `${formatNaira(ticketPrice)} per guest`;
+      rsvpSubmit.textContent = 'Reserve my place';
+    } else {
+      ticketPrice = 0;
+      eventPrice.textContent = 'Free entry';
+      rsvpSubmit.textContent = 'RSVP';
+    }
+    updateTotal();
+    eventPrice.style.display = 'inline-block';
+
+    if (!event.rsvpOpen || (event.capacity && event.spotsTaken >= event.capacity)) {
+      closedIntro.textContent = event.description || '';
+      showOnly(closedState);
       return;
     }
 
+    eventIntro.textContent = event.description || '';
+    if (event.bodyText) {
+      eventBody.textContent = event.bodyText;
+      eventBody.style.display = 'block';
+    } else {
+      eventBody.style.display = 'none';
+    }
+
+    const options = Array.isArray(event.interestOptions) ? event.interestOptions : [];
+    const optionsKey = JSON.stringify(options);
+    if (optionsKey !== renderedInterests) {
+      // Only rebuild when the options changed, so ticks already made survive a refresh.
+      renderedInterests = optionsKey;
+      interestOptionsWrap.innerHTML = '';
+      options.forEach((option, i) => {
+        const row = document.createElement('label');
+        row.className = 'event-checkbox-row';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = option;
+        box.id = `interest_${i}`;
+        row.append(box, ' ' + option);
+        interestOptionsWrap.appendChild(row);
+      });
+      interestGroup.style.display = options.length > 0 ? 'block' : 'none';
+    }
+
+    showOnly(formState);
+  }
+
+  async function loadEvent() {
+    if (!slug || slug === 'events.html' || slug === 'events') {
+      showOnly(notFoundState);
+      return;
+    }
+
+    // Show the copy saved at build time straight away, then refresh from the live API.
+    const snapshot = readSnapshot();
+    if (snapshot) renderEvent(snapshot);
+    else showOnly(loadingState);
+
+    const slowTimer = setTimeout(() => { loadingSlow.style.display = 'block'; }, 4000);
     try {
-      const res = await fetch(`${API_ORIGIN}/public/events/${encodeURIComponent(slug)}`);
-      if (!res.ok) throw new Error('not found');
-      const event = await res.json();
-
-      document.getElementById('pageTitle').textContent = `${event.title} — Rera's Treat`;
-      eventTitle.textContent = event.title;
-      eventMeta.textContent = [
-        formatEventDate(event.eventDate),
-        event.location,
-      ].filter(Boolean).join(' · ');
-
-      const eventPrice = document.getElementById('eventPrice');
-      if (event.isPaid && event.ticketPrice) {
-        ticketPrice = Number(event.ticketPrice);
-        eventPrice.textContent = `${formatNaira(ticketPrice)} per guest`;
-        rsvpSubmit.textContent = 'Reserve my place';
-        updateTotal();
-      } else {
-        eventPrice.textContent = 'Free entry';
-      }
-      eventPrice.style.display = 'inline-block';
-
-      loadingState.style.display = 'none';
-
-      if (!event.rsvpOpen || (event.capacity && event.spotsTaken >= event.capacity)) {
-        closedIntro.textContent = event.description || '';
-        closedState.style.display = 'block';
+      const res = await fetch(`${API_ORIGIN}/public/events/${encodeURIComponent(slug)}`, {
+        signal: AbortSignal.timeout ? AbortSignal.timeout(90000) : undefined,
+      });
+      if (res.status === 404) {
+        if (!snapshot) showOnly(notFoundState);
         return;
       }
-
-      eventIntro.textContent = event.description || '';
-      if (event.bodyText) {
-        eventBody.textContent = event.bodyText;
-        eventBody.style.display = 'block';
-      }
-
-      if (Array.isArray(event.interestOptions) && event.interestOptions.length > 0) {
-        interestOptionsWrap.innerHTML = '';
-        event.interestOptions.forEach((option, i) => {
-          const row = document.createElement('label');
-          row.className = 'event-checkbox-row';
-          row.innerHTML = `<input type="checkbox" value="${option.replace(/"/g, '&quot;')}" id="interest_${i}"> ${option}`;
-          interestOptionsWrap.appendChild(row);
-        });
-        interestGroup.style.display = 'block';
-      }
-
-      formState.style.display = 'block';
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      renderEvent(await res.json());
     } catch (err) {
-      loadingState.style.display = 'none';
-      notFoundState.style.display = 'block';
+      // Network trouble or a sleeping server: keep the saved copy if we have one.
+      console.warn('Could not load live event details', err);
+      if (!snapshot) showOnly(offlineState);
+    } finally {
+      clearTimeout(slowTimer);
+      loadingSlow.style.display = 'none';
     }
   }
+
+  document.getElementById('retryLoad').addEventListener('click', loadEvent);
 
   rsvpForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -349,6 +451,12 @@
 
     rsvpSubmit.disabled = true;
     rsvpSubmit.textContent = 'Sending…';
+    rsvpInProgressOrDone = true;
+    const submitSlowTimer = setTimeout(() => {
+      rsvpSubmit.textContent = 'Confirming your place…';
+      submitSlow.style.display = 'block';
+    }, 4000);
+    let succeeded = false;
 
     try {
       const res = await fetch(`${API_ORIGIN}/public/events/${encodeURIComponent(slug)}/rsvp`, {
@@ -371,6 +479,7 @@
       }
 
       const rsvp = await res.json().catch(() => null);
+      succeeded = true;
       formState.style.display = 'none';
 
       if (rsvp && rsvp.payment) {
@@ -387,8 +496,14 @@
         successState.style.display = 'block';
       }
     } catch (err) {
-      showError(err.message || 'Something went wrong. Please try again.');
+      const offline = err instanceof TypeError; // fetch itself failed (no connection)
+      showError(offline
+        ? "We couldn't reach our booking system. Please check your connection and try again."
+        : (err.message || 'Something went wrong. Please try again.'));
     } finally {
+      clearTimeout(submitSlowTimer);
+      submitSlow.style.display = 'none';
+      rsvpInProgressOrDone = succeeded;
       rsvpSubmit.disabled = false;
       rsvpSubmit.textContent = ticketPrice ? 'Reserve my place' : 'RSVP';
     }
