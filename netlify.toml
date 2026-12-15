@@ -1,6 +1,7 @@
 [build]
-  # Pre-renders the live menu into menu.html (see scripts/build-menu-snapshot.mjs).
-  command = "node scripts/build-menu-snapshot.mjs"
+  # Pre-renders the live menu into menu.html and saves the featured event into
+  # events.html (see scripts/), so both show instantly while the API wakes up.
+  command = "node scripts/build-menu-snapshot.mjs && node scripts/build-event-snapshot.mjs"
   publish = "."
 
 [[redirects]]
