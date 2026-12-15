@@ -448,6 +448,11 @@
       showError('Please provide an email or phone number so we can reach you.');
       return;
     }
+    if (email && !/^[^\s@,;<>"']+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(email)) {
+      showError('That email address doesn\'t look right. Please check it (e.g. name@gmail.com), or leave it blank and use your phone number.');
+      document.getElementById('rsvpEmail').focus();
+      return;
+    }
 
     rsvpSubmit.disabled = true;
     rsvpSubmit.textContent = 'Sending…';
